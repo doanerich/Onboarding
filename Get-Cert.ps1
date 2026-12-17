@@ -25,7 +25,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$PurposeFilter = 'smart'
+    [string]$PurposeFilter = 'smart card logon'
 )
 
 $ErrorActionPreference = 'Stop'
