@@ -12,11 +12,13 @@
       2. <ProfilePath>\AppData\Roaming\Microsoft\SystemCertificates\My\Certificates
 
     Each certificate is returned with the same fields as the original script,
-    plus ComputerName, UserName and SID.
+    plus ComputerName, UserName and SID. If a user has more than one matching
+    certificate, only the most recently issued one (latest NotBefore date) is
+    returned for that user.
 
 .PARAMETER PurposeFilter
-    Regex matched against IntendedPurpose. Defaults to 'smart' (Smart Card Logon).
-    Pass an empty string to return every certificate.
+    Regex matched against IntendedPurpose. Defaults to 'smart card logon'.
+    Pass an empty string to match every certificate.
 
 .EXAMPLE
     .\Get-Cert.ps1
@@ -73,6 +75,7 @@ function ConvertFrom-CertBlob {
     [pscustomobject]@{
         Thumbprint      = $cert.Thumbprint
         IssuedTo        = $cert.Subject
+        IssuedDate      = $cert.NotBefore
         ExpirationDate  = $cert.NotAfter
         FriendlyName    = $friendlyName
         IntendedPurpose = $purposes -join '; '
@@ -169,6 +172,7 @@ foreach ($p in $profiles) {
                 ExpirationDate  = $info.ExpirationDate
                 FriendlyName    = $info.FriendlyName
                 IntendedPurpose = $info.IntendedPurpose
+                IssuedDate      = $info.IssuedDate    # used only to pick the newest cert
             })
         }
     } finally {
@@ -185,8 +189,19 @@ foreach ($p in $profiles) {
     }
 }
 
-if ($PurposeFilter) {
+$matching = if ($PurposeFilter) {
     $results | Where-Object { $_.IntendedPurpose -match $PurposeFilter }
 } else {
     $results
 }
+
+# Keep only the most recently issued matching cert per user (ties go to the later expiration date).
+$matching |
+    Group-Object SID |
+    ForEach-Object {
+        $_.Group |
+            Sort-Object -Property @{ Expression = 'IssuedDate'; Descending = $true },
+                                  @{ Expression = 'ExpirationDate'; Descending = $true } |
+            Select-Object -First 1
+    } |
+    Select-Object ComputerName, UserName, SID, Thumbprint, IssuedTo, ExpirationDate, FriendlyName, IntendedPurpose
